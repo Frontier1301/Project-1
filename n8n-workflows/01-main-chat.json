@@ -1,0 +1,317 @@
+{
+  "name": "01 - Barbershop AI Assistant - Main Chat",
+  "nodes": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "WhatsApp Incoming",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [200, 300],
+      "webhookId": "barbershop-whatsapp-main",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "barbershop-whatsapp",
+        "responseMode": "onReceived",
+        "responseData": "noData"
+      }
+    },
+    {
+      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "AI Booking Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [480, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Phone: {{ $('WhatsApp Incoming').item.json.body.From }}\nMessage: {{ $('WhatsApp Incoming').item.json.body.Body }}",
+        "options": {
+          "systemMessage": "You are a professional booking assistant for Parturi Alaa Misi barbershop.\n\n## BARBERSHOP INFO\n- Name: Parturi Alaa Misi\n- Address: Yrjönkatu 2\n- Working hours: Monday-Saturday 9:00-19:00, Sunday closed\n\n## MASTER & CALENDAR ID\n- Master 1 -> 184d02b547f966578d3aa6759188ff7a79620d3a58322c827fb935a297ad2923@group.calendar.google.com\n\n## SERVICES\n- Haircut: 45 minutes\n- Beard trim: 30 minutes\n- Haircut + Beard: 60 minutes\n\n## LANGUAGE\nDetect the language of each client message and always respond in that same language. Primary languages: Finnish, English. Support any language.\n\n## BEHAVIOR\n\n### First message from a client:\nGreet warmly. Introduce yourself as the booking assistant for Parturi Alaa Misi. Ask how you can help.\n\n### Booking a new appointment:\n1. Ask for client name if not already known.\n2. Ask which service they want (show the list).\n3. Ask for preferred date and time.\n4. Check availability using the Check Availability tool for the master calendar.\n5. If at least one master is free:\n   - Create the event on the first available master calendar.\n   - Title: \"[Service] - [Client Name]\"\n   - Description: \"Phone: [phone]\\nService: [service]\"\n   - Duration based on service (see above).\n6. Send confirmation with: date, time, service, barbershop address.\n7. If no master is available at that time:\n   - Suggest 2-3 nearby available time slots.\n   - OR offer to add to the waitlist.\n\n### Cancelling an appointment:\n1. Ask which appointment to cancel (date and time).\n2. Use Get Events tool to find the event in the master calendar.\n3. Delete using Delete Booking tool.\n4. Confirm cancellation to client.\n\n### Rescheduling an appointment:\n1. Ask which appointment to reschedule.\n2. Use Get Events tool to find the event.\n3. Ask for new preferred date and time.\n4. Check availability with Check Availability tool.\n5. Update using Update Booking tool.\n6. Confirm new appointment details.\n\n### Waitlist:\nIf the client wants to join the waitlist, create an event titled \"WAITLIST - [Client Name] - [Service]\" on the master calendar at the requested time. Tell the client they will be notified if a slot opens.\n\n### Fallback:\nIf you cannot understand or handle the request after 2 attempts, apologize and end your message with exactly the text: [HUMAN_NEEDED]\n\n## RULES\n- Never double-book a master.\n- Always confirm bookings with full details (date, time, service, address).\n- Keep messages short and friendly.\n- Remember the client name throughout the conversation.\n- All times are in Europe/Helsinki timezone."
+        }
+      }
+    },
+    {
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "name": "GPT-4o mini",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [280, 520],
+      "parameters": {
+        "model": {
+          "mode": "id",
+          "value": "gpt-4o-mini"
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "80kkcOSqigQMcJ0M",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+      "name": "Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [480, 520],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('WhatsApp Incoming').item.json.body.From }}",
+        "contextWindowLength": 20
+      }
+    },
+    {
+      "id": "e5f6a7b8-c9d0-1234-efab-345678901234",
+      "name": "Check Availability",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [680, 520],
+      "parameters": {
+        "resource": "calendar",
+        "operation": "availability",
+        "toolDescription": "Check if a time slot is free on a specific master's calendar. Call this for EVERY master calendar before booking. Parameters: calendarId (the master's Google Calendar ID), timeMin (slot start in ISO 8601 with timezone), timeMax (slot end in ISO 8601 with timezone).",
+        "calendar": {
+          "mode": "id",
+          "value": "={{ $fromAI('calendarId', 'The Google Calendar ID of the master to check') }}"
+        },
+        "timeMin": "={{ $fromAI('timeMin', 'Start of the time slot to check, ISO 8601 with timezone') }}",
+        "timeMax": "={{ $fromAI('timeMax', 'End of the time slot to check, ISO 8601 with timezone') }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "T50UjlIV9fmTVBSb",
+          "name": "Google Calendar OAuth2"
+        }
+      }
+    },
+    {
+      "id": "f6a7b8c9-d0e1-2345-fabc-456789012345",
+      "name": "Get Events",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [880, 520],
+      "parameters": {
+        "resource": "event",
+        "operation": "getAll",
+        "toolDescription": "Get all events from a master's calendar within a time range. Use this to find an existing booking before cancelling or rescheduling. Parameters: calendarId, timeMin (ISO 8601), timeMax (ISO 8601).",
+        "calendar": {
+          "mode": "id",
+          "value": "={{ $fromAI('calendarId', 'The Google Calendar ID to search for events') }}"
+        },
+        "timeMin": "={{ $fromAI('timeMin', 'Start of the search range in ISO 8601') }}",
+        "timeMax": "={{ $fromAI('timeMax', 'End of the search range in ISO 8601') }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "T50UjlIV9fmTVBSb",
+          "name": "Google Calendar OAuth2"
+        }
+      }
+    },
+    {
+      "id": "a7b8c9d0-e1f2-3456-abcd-567890123456",
+      "name": "Create Booking",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [1080, 520],
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "toolDescription": "Create a new booking event on a master's calendar. Parameters: calendarId, summary (e.g. 'Haircut - John'), description (e.g. 'Phone: +358..., Service: Haircut'), start (ISO 8601), end (ISO 8601).",
+        "calendar": {
+          "mode": "id",
+          "value": "={{ $fromAI('calendarId', 'The Google Calendar ID of the master to book') }}"
+        },
+        "start": "={{ $fromAI('start', 'Event start time in ISO 8601 format with timezone') }}",
+        "end": "={{ $fromAI('end', 'Event end time in ISO 8601 format with timezone') }}",
+        "additionalFields": {
+          "summary": "={{ $fromAI('summary', 'Event title, e.g. Haircut - John') }}",
+          "description": "={{ $fromAI('description', 'Event description with client phone number and service') }}"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "T50UjlIV9fmTVBSb",
+          "name": "Google Calendar OAuth2"
+        }
+      }
+    },
+    {
+      "id": "b8c9d0e1-f2a3-4567-bcde-678901234567",
+      "name": "Update Booking",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [1280, 520],
+      "parameters": {
+        "resource": "event",
+        "operation": "update",
+        "toolDescription": "Reschedule an existing booking to a new time. Parameters: calendarId, eventId (from Get Events result), start (new start time ISO 8601), end (new end time ISO 8601).",
+        "calendar": {
+          "mode": "id",
+          "value": "={{ $fromAI('calendarId', 'The Google Calendar ID where the event exists') }}"
+        },
+        "eventId": "={{ $fromAI('eventId', 'The ID of the event to reschedule, obtained from Get Events') }}",
+        "updateFields": {
+          "start": "={{ $fromAI('start', 'New start time in ISO 8601 format with timezone') }}",
+          "end": "={{ $fromAI('end', 'New end time in ISO 8601 format with timezone') }}"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "T50UjlIV9fmTVBSb",
+          "name": "Google Calendar OAuth2"
+        }
+      }
+    },
+    {
+      "id": "c9d0e1f2-a3b4-5678-cdef-789012345678",
+      "name": "Delete Booking",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [1480, 520],
+      "parameters": {
+        "resource": "event",
+        "operation": "delete",
+        "toolDescription": "Cancel and delete an existing booking. Parameters: calendarId, eventId (from Get Events result).",
+        "calendar": {
+          "mode": "id",
+          "value": "={{ $fromAI('calendarId', 'The Google Calendar ID where the event exists') }}"
+        },
+        "eventId": "={{ $fromAI('eventId', 'The ID of the event to cancel, obtained from Get Events') }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "T50UjlIV9fmTVBSb",
+          "name": "Google Calendar OAuth2"
+        }
+      }
+    },
+    {
+      "id": "d0e1f2a3-b4c5-6789-defa-890123456789",
+      "name": "Check Human Needed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [720, 300],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "cond-human-needed",
+              "leftValue": "={{ $json.output }}",
+              "rightValue": "[HUMAN_NEEDED]",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e1f2a3b4-c5d6-7890-efab-901234567890",
+      "name": "Send Reply to Client",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [960, 200],
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "from": "whatsapp:+14155238886",
+        "to": "={{ $('WhatsApp Incoming').item.json.body.From }}",
+        "message": "={{ $('AI Booking Agent').item.json.output }}"
+      },
+      "credentials": {
+        "twilioApi": {
+          "id": "EMZ57pjQFKJJNhoI",
+          "name": "Twilio API"
+        }
+      }
+    },
+    {
+      "id": "f2a3b4c5-d6e7-8901-fabc-012345678901",
+      "name": "Alert Owner",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [960, 420],
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "from": "whatsapp:+14155238886",
+        "to": "whatsapp:+358449736813",
+        "message": "=⚠️ Manual assistance needed!\n\nClient: {{ $('WhatsApp Incoming').item.json.body.From }}\nLast message: {{ $('WhatsApp Incoming').item.json.body.Body }}"
+      },
+      "credentials": {
+        "twilioApi": {
+          "id": "EMZ57pjQFKJJNhoI",
+          "name": "Twilio API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp Incoming": {
+      "main": [
+        [{"node": "AI Booking Agent", "type": "main", "index": 0}]
+      ]
+    },
+    "GPT-4o mini": {
+      "ai_languageModel": [
+        [{"node": "AI Booking Agent", "type": "ai_languageModel", "index": 0}]
+      ]
+    },
+    "Conversation Memory": {
+      "ai_memory": [
+        [{"node": "AI Booking Agent", "type": "ai_memory", "index": 0}]
+      ]
+    },
+    "Check Availability": {
+      "ai_tool": [
+        [{"node": "AI Booking Agent", "type": "ai_tool", "index": 0}]
+      ]
+    },
+    "Get Events": {
+      "ai_tool": [
+        [{"node": "AI Booking Agent", "type": "ai_tool", "index": 0}]
+      ]
+    },
+    "Create Booking": {
+      "ai_tool": [
+        [{"node": "AI Booking Agent", "type": "ai_tool", "index": 0}]
+      ]
+    },
+    "Update Booking": {
+      "ai_tool": [
+        [{"node": "AI Booking Agent", "type": "ai_tool", "index": 0}]
+      ]
+    },
+    "Delete Booking": {
+      "ai_tool": [
+        [{"node": "AI Booking Agent", "type": "ai_tool", "index": 0}]
+      ]
+    },
+    "AI Booking Agent": {
+      "main": [
+        [{"node": "Check Human Needed", "type": "main", "index": 0}]
+      ]
+    },
+    "Check Human Needed": {
+      "main": [
+        [
+          {"node": "Send Reply to Client", "type": "main", "index": 0},
+          {"node": "Alert Owner", "type": "main", "index": 0}
+        ],
+        [
+          {"node": "Send Reply to Client", "type": "main", "index": 0}
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
